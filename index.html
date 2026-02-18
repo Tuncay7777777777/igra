@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Minecraft Football - Pro Physics</title>
+    <style>
+        body, html { margin: 0; padding: 0; overflow: hidden; background: #000; font-family: "Courier New", monospace; }
+        canvas { display: block; }
+        #intro, #name-screen {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: #1a1a1a; color: #fff; display: flex; flex-direction: column;
+            align-items: center; justify-content: center; z-index: 1000;
+        }
+        #name-screen { background: #2c2c2c; display: none; }
+        input { padding: 15px; font-size: 24px; border: 4px solid #000; margin-bottom: 20px; text-align: center; }
+        .btn { background: #3c8527; color: white; padding: 10px 30px; cursor: pointer; border: 4px solid #000; }
+        #ui {
+            position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
+            display: none; gap: 40px; color: #fff; font-size: 22px;
+            background: #3c3c3c; padding: 10px 20px; border: 4px solid #000;
+        }
+        #goal-text {
+            position: fixed; top: 40%; left: 50%; transform: translate(-50%, -50%);
+            color: #ffff55; font-size: 80px; font-weight: bold; display: none; text-shadow: 6px 6px #000;
+        }
+    </style>
+</head>
+<body>
+
+<div id="intro">BY FARTIN GAMES</div>
+<div id="name-screen">
+    <h1>VVEDI IMYA:</h1>
+    <input type="text" id="player-name-input" maxlength="10" placeholder="PLAYER">
+    <div class="btn" onclick="confirmName()">START MATCH</div>
+</div>
+<div id="goal-text">GOOOL!!!!!!!</div>
+<div id="ui">
+    <div id="score">BLUE: 0 - RED: 0</div>
+    <div id="timer">01:30</div>
+</div>
+
+<canvas id="game"></canvas>
+
+<script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+
+    let blueScore = 0, redScore = 0, timeLeft = 90;
+    let isGoalPause = false, gameStarted = false, playerName = "PLAYER";
+
+    const margin = 40; // Граница поля
+    const goalSize = 180; // Размер проема ворот
+    const goalTop = canvas.height/2 - goalSize/2;
+    const goalBottom = canvas.height/2 + goalSize/2;
+
+    const ball = { x: canvas.width/2, y: canvas.height/2, r: 12, dx: 0, dy: 0, f: 0.98 };
+
+    const blueTeam = [
+        { x: 300, y: canvas.height/2, r: 22, color: '#3c44aa', id: 'you' },
+        { x: 500, y: 200, r: 22, color: '#3c44aa', type: 'bot' },
+        { x: 120, y: canvas.height/2, r: 25, color: '#1a1a5a', type: 'gk' }
+    ];
+
+    const redTeam = [
+        { x: canvas.width-300, y: canvas.height/2 + 100, r: 22, color: '#b02e26', type: 'bot' },
+        { x: canvas.width-500, y: 400, r: 22, color: '#b02e26', type: 'bot' },
+        { x: canvas.width-120, y: canvas.height/2, r: 25, color: '#5e1914', type: 'gk' }
+    ];
+
+    const keys = {};
+    window.addEventListener('keydown', e => keys[e.code] = true);
+    window.addEventListener('keyup', e => keys[e.code] = false);
+
+    setTimeout(() => {
+        document.getElementById('intro').style.display = 'none';
+        document.getElementById('name-screen').style.display = 'flex';
+    }, 2000);
+
+    function confirmName() {
+        let val = document.getElementById('player-name-input').value;
+        if(val) playerName = val.toUpperCase();
+        document.getElementById('name-screen').style.display = 'none';
+        document.getElementById('ui').style.display = 'flex';
+        gameStarted = true;
+        setInterval(() => { if (timeLeft > 0 && !isGoalPause) timeLeft--; }, 1000);
+    }
+
+    function update() {
+        if (!gameStarted || isGoalPause) return;
+
+        const you = blueTeam[0];
+        if (keys['KeyW']) you.y -= 7; if (keys['KeyS']) you.y += 7;
+        if (keys['KeyA']) you.x -= 7; if (keys['KeyD']) you.x += 7;
+
+        [...blueTeam, ...redTeam].forEach(p => {
+            if (p.type === 'bot') {
+                let ang = Math.atan2(ball.y - p.y, ball.x - p.x);
+                p.x += Math.cos(ang) * 4; p.y += Math.sin(ang) * 4;
+            }
+            if (p.type === 'gk') {
+                p.y += (ball.y > p.y ? 3 : -3);
+                p.y = Math.max(goalTop, Math.min(goalBottom, p.y));
+            }
+            // Игроки не выходят за поле
+            p.x = Math.max(p.r + margin, Math.min(canvas.width - p.r - margin, p.x));
+            p.y = Math.max(p.r + margin, Math.min(canvas.height - p.r - margin, p.y));
+
+            let dist = Math.hypot(p.x - ball.x, p.y - ball.y);
+            if (dist < p.r + ball.r) {
+                let ang = Math.atan2(ball.y - p.y, ball.x - p.x);
+                ball.dx = Math.cos(ang) * 15; ball.dy = Math.sin(ang) * 15;
+            }
+        });
+
+        ball.x += ball.dx; ball.y += ball.dy;
+        ball.dx *= ball.f; ball.dy *= ball.f;
+
+        // --- ФИЗИКА ОТСКОКОВ И ВОРОТ ---
+        // Верх и низ
+        if (ball.y < margin + ball.r || ball.y > canvas.height - margin - ball.r) {
+            ball.dy *= -1;
+        }
+
+        // Левый край
+        if (ball.x < margin + ball.r) {
+            if (ball.y > goalTop && ball.y < goalBottom) {
+                // Если мяч зашел глубоко в ворота - ГОЛ
+                if (ball.x < margin - 20) scoreGoal('red');
+            } else {
+                // Удар в стену - отскок
+                ball.dx *= -1;
+                ball.x = margin + ball.r + 2;
+            }
+        }
+
+        // Правый край
+        if (ball.x > canvas.width - margin - ball.r) {
+            if (ball.y > goalTop && ball.y < goalBottom) {
+                // Если мяч зашел глубоко в ворота - ГОЛ
+                if (ball.x > canvas.width - margin + 20) scoreGoal('blue');
+            } else {
+                // Удар в стену - отскок
+                ball.dx *= -1;
+                ball.x = canvas.width - margin - ball.r - 2;
+            }
+        }
+    }
+
+    function scoreGoal(team) {
+        isGoalPause = true;
+        if(team === 'blue') blueScore++; else redScore++;
+        document.getElementById('goal-text').style.display = 'block';
+        setTimeout(() => {
+            document.getElementById('goal-text').style.display = 'none';
+            ball.x = canvas.width/2; ball.y = canvas.height/2;
+            ball.dx = 0; ball.dy = 0;
+            isGoalPause = false;
+        }, 2000);
+    }
+
+    function draw() {
+        ctx.fillStyle = '#4aa348'; ctx.fillRect(0,0,canvas.width, canvas.height);
+        
+        // Поле
+        ctx.strokeStyle = "white"; ctx.lineWidth = 4;
+        ctx.strokeRect(margin, margin, canvas.width - margin*2, canvas.height - margin*2);
+        
+        // ВОРОТА (отрисовываем их визуально)
+        ctx.strokeStyle = "yellow"; ctx.lineWidth = 8;
+        ctx.beginPath(); // Левые
+        ctx.moveTo(margin, goalTop); ctx.lineTo(margin, goalBottom); ctx.stroke();
+        ctx.beginPath(); // Правые
+        ctx.moveTo(canvas.width - margin, goalTop); ctx.lineTo(canvas.width - margin, goalBottom); ctx.stroke();
+
+        if (gameStarted) {
+            // Мяч
+            ctx.fillStyle = "white"; ctx.beginPath();
+            ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI*2); ctx.fill();
+
+            // Команды
+            [...blueTeam, ...redTeam].forEach(p => {
+                ctx.fillStyle = p.color;
+                ctx.beginPath(); ctx.roundRect(p.x - p.r, p.y - p.r, p.r*2, p.r*2, 4); ctx.fill();
+                ctx.fillStyle = "white"; ctx.textAlign = "center";
+                let txt = (p.id === 'you') ? playerName : (p.type === 'gk' ? "GK" : "BOT");
+                ctx.fillText(txt, p.x, p.y + p.r + 15);
+            });
+
+            document.getElementById('score').innerText = `BLUE: ${blueScore} - RED: ${redScore}`;
+            document.getElementById('timer').innerText = `TIME: ${timeLeft}`;
+        }
+        update();
+        requestAnimationFrame(draw);
+    }
+    draw();
+</script>
+</body>
+</html>
